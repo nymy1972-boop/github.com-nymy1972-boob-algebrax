@@ -7,7 +7,7 @@ import { motion } from 'motion/react';
 import { ArrowLeft, ArrowRight, CheckCircle2, Clock, Gem, Home, Lock, NotebookPen, Trophy, XCircle } from 'lucide-react';
 import { MODULOS, type PreguntaModulo } from '@/lib/modulos';
 import { CelebrationOverlay } from '@/components/onboarding/CelebrationOverlay';
-import { leerProgreso, sumarGemas, GEMAS_POR_ACIERTO } from '@/lib/progress';
+import { leerProgreso, registrarExamenGratisUsado, sumarGemas, GEMAS_POR_ACIERTO } from '@/lib/progress';
 import { logEvent } from '@/lib/logEvent';
 import { examenDesbloqueado, gemasQueFaltan, UMBRAL_GEMAS_EXAMEN, usePlan } from '@/lib/plan';
 import { useReferralPrompt } from '@/lib/referral';
@@ -66,13 +66,20 @@ export default function ExamenPage() {
   const { plan, cargando: cargandoPlan } = usePlan();
   const [gemasAlEntrar, setGemasAlEntrar] = useState(0);
   const [modoMini, setModoMini] = useState(false);
+  const [examenGratisUsado, setExamenGratisUsado] = useState(true); // true hasta cargar (evita parpadeo optimista)
+  const [usoTrialGratis, setUsoTrialGratis] = useState(false); // esta corrida en particular fue el simulacro gratis
   const referido = useReferralPrompt();
   const flujoReferidoActivo = referido.abierto || referido.abiertoShare;
   const flujoReferidoActivoAntes = useRef(false);
   const desbloqueado = examenDesbloqueado(plan, gemasAlEntrar);
+  // Además de Premium/gemas: cualquier cuenta free puede tomar el simulacro
+  // COMPLETO una sola vez (no el adelanto mini) para sentir el valor real.
+  const puedeEntrar = desbloqueado || !examenGratisUsado;
 
   useEffect(() => {
-    setGemasAlEntrar(leerProgreso().gemas);
+    const p = leerProgreso();
+    setGemasAlEntrar(p.gemas);
+    setExamenGratisUsado(p.examenGratisUsado);
   }, []);
 
   useEffect(() => {
@@ -90,6 +97,14 @@ export default function ExamenPage() {
   }
 
   function empezar() {
+    // Si entra por la vía del simulacro gratis (no por Premium/gemas), se
+    // marca usado AL EMPEZAR, no al terminar — así no se puede abandonar a
+    // medio camino y reintentar hasta que le toque un set fácil de preguntas.
+    if (!desbloqueado && !examenGratisUsado) {
+      setUsoTrialGratis(true);
+      setExamenGratisUsado(true);
+      registrarExamenGratisUsado();
+    }
     const nuevas = armarPreguntas();
     setPreguntas(nuevas);
     setRespuestas(nuevas.map(() => null));
@@ -165,7 +180,7 @@ export default function ExamenPage() {
     }
   }, [terminado, reporte.correctas, reporte.total, modoMini]);
 
-  if (!cargandoPlan && !desbloqueado && !iniciado) {
+  if (!cargandoPlan && !puedeEntrar && !iniciado) {
     return (
       <div className="mx-auto flex min-h-dvh max-w-[375px] flex-col items-center justify-center gap-5 px-5 text-center text-[var(--text-primary)]">
         <div className="flex h-16 w-16 items-center justify-center rounded-[var(--radius-card)] border-2 border-[var(--accent)] bg-[color-mix(in_oklab,var(--accent)_14%,var(--surface))]">
@@ -217,12 +232,22 @@ export default function ExamenPage() {
         <div className="flex h-16 w-16 items-center justify-center rounded-[var(--radius-card)] border-2 border-[var(--accent)] bg-[color-mix(in_oklab,var(--accent)_14%,var(--surface))]">
           <Clock size={28} className="text-[var(--accent)]" />
         </div>
+        {!desbloqueado && (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[color-mix(in_oklab,var(--accent)_14%,transparent)] px-3 py-1 text-[12px] font-bold uppercase tracking-[0.04em] text-[var(--accent)]">
+            <Gem size={13} fill="currentColor" /> Tu simulacro completo gratis
+          </span>
+        )}
         <h1 className="text-[24px] font-bold leading-tight [font-family:var(--font-display)]">
           Simulacro cronometrado: {Math.round(DURACION_SEGUNDOS / 60)} minutos
         </h1>
         <p className="text-[14px] text-[var(--text-secondary)]">
           {MODULOS.length} preguntas mezcladas de tus {MODULOS.length} módulos. No sabrás si acertaste hasta el final, para que practiques sin esa muleta.
         </p>
+        {!desbloqueado && (
+          <p className="text-[13px] text-[var(--text-secondary)]">
+            Este es tu único simulacro completo gratis — los siguientes se desbloquean con gemas o Premium.
+          </p>
+        )}
         <div className="flex items-start gap-2.5 rounded-[var(--radius-card)] border border-[color-mix(in_oklab,var(--accent-2)_30%,transparent)] bg-[color-mix(in_oklab,var(--accent-2)_8%,var(--surface))] p-3.5 text-left">
           <NotebookPen size={18} strokeWidth={2} className="mt-0.5 shrink-0 text-[var(--accent-2)]" />
           <p className="text-[13px] leading-relaxed text-[var(--text-secondary)]">
@@ -282,6 +307,27 @@ export default function ExamenPage() {
             Desbloquear el simulacro completo
             <ArrowRight size={18} strokeWidth={2.5} />
           </Link>
+        )}
+
+        {/* Acaba de usar su ÚNICO simulacro gratis (no el mini) — el momento de mayor
+            intención de compra: ya vivió el valor completo, ahora sabe qué se pierde. */}
+        {usoTrialGratis && (
+          <>
+            <div className="w-full rounded-[var(--radius-card)] border-2 border-[color-mix(in_oklab,var(--accent)_30%,transparent)] bg-[color-mix(in_oklab,var(--accent)_6%,var(--surface))] p-4 text-left">
+              <p className="text-[13px] leading-relaxed text-[var(--text-secondary)]">
+                Ese fue tu <strong className="text-[var(--text-primary)]">único simulacro completo gratis</strong>.
+                Hazte Premium para simulacros ilimitados, o sigue practicando el módulo gratis para ganar
+                gemas y desbloquearlo sin pagar.
+              </p>
+            </div>
+            <Link
+              href="/paywall?tema=Modo Examen"
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-[var(--radius-button)] bg-[var(--accent)] text-[16px] font-bold text-[var(--bg)] shadow-[0_4px_0_0_color-mix(in_oklab,var(--accent)_65%,black)] active:translate-y-[2px] active:shadow-none [font-family:var(--font-display)]"
+            >
+              Quiero simulacros ilimitados
+              <ArrowRight size={18} strokeWidth={2.5} />
+            </Link>
+          </>
         )}
         {reporte.temasAFallar.length > 0 ? (
           <div className="w-full rounded-[var(--radius-card)] bg-[var(--surface)] p-4 text-left text-[14px] text-[var(--text-secondary)]">

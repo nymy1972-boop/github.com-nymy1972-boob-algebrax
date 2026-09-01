@@ -162,12 +162,16 @@ export default function InicioApp() {
           >
             <div>
               <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.06em] text-white/85">
-                Modo examen {!examenDesbloqueado(plan, progreso.gemas) && <Lock size={11} />}
+                Modo examen {!examenDesbloqueado(plan, progreso.gemas) && progreso.examenGratisUsado && <Lock size={11} />}
               </p>
               <p className="mt-1 text-[17px] font-bold text-white [font-family:var(--font-display)]">
-                {examenDesbloqueado(plan, progreso.gemas) ? 'Simulacro cronometrado →' : 'Prueba un adelanto gratis →'}
+                {examenDesbloqueado(plan, progreso.gemas)
+                  ? 'Simulacro cronometrado →'
+                  : !progreso.examenGratisUsado
+                    ? 'Tu simulacro completo gratis →'
+                    : 'Prueba un adelanto gratis →'}
               </p>
-              {!examenDesbloqueado(plan, progreso.gemas) && (
+              {!examenDesbloqueado(plan, progreso.gemas) && progreso.examenGratisUsado && (
                 <p className="mt-1 text-[11px] text-white/75">
                   Te faltan {gemasQueFaltan(progreso.gemas, UMBRAL_GEMAS_EXAMEN)} gemas para desbloquearlo practicando
                 </p>

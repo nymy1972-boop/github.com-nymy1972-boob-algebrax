@@ -36,6 +36,7 @@ export interface ProgresoUsuario {
   semanaId: string | null; // "YYYY-Www" — cuándo cambia, se resetea ejerciciosSemana
   ejerciciosHoyGratis: number; // intentos de HOY en el módulo gratis, contra LIMITE_DIARIO_GRATIS (lib/plan.ts)
   diaEjerciciosGratis: string | null; // YYYY-MM-DD — cuándo cambia, se resetea ejerciciosHoyGratis
+  examenGratisUsado: boolean; // ya tomó su ÚNICO simulacro completo gratis (distinto del "adelanto mini" de 3 preguntas)
   referralPromptSeen: boolean; // ya vio el mensaje de recomendación al menos una vez
   referralDismissedAt: string | null; // YYYY-MM-DD del último "ahora no" — arranca el cooldown
   lastReferralPrompt: string | null; // YYYY-MM-DD de la última vez que se mostró (cualquier momento)
@@ -83,6 +84,7 @@ const DEFAULT_PROGRESO: ProgresoUsuario = {
   semanaId: null,
   ejerciciosHoyGratis: 0,
   diaEjerciciosGratis: null,
+  examenGratisUsado: false,
   referralPromptSeen: false,
   referralDismissedAt: null,
   lastReferralPrompt: null,
@@ -226,6 +228,18 @@ function empujarEjercicioGratisEnSegundoPlano() {
     .catch(() => {});
 }
 
+/** Marca usado el único simulacro completo gratis, server-side. */
+function empujarExamenGratisUsadoEnSegundoPlano() {
+  if (typeof window === 'undefined') return;
+  idUsuarioActual()
+    .then(async (userId) => {
+      if (!userId) return;
+      const supabase = createClient();
+      await supabase.rpc('marcar_examen_gratis_usado_seguro');
+    })
+    .catch(() => {});
+}
+
 /** Llamar UNA vez al entrar a /app (pantalla de llegada tras login). Si hay
  * progreso en la nube, GANA sobre el caché local (protege a quien cambió de
  * dispositivo); si no hay nube, sube el local (ej. lo que trajo del onboarding
@@ -262,6 +276,7 @@ export async function sincronizarAlAbrir(): Promise<ProgresoUsuario> {
         semana_id: local.semanaId,
         ejercicios_hoy_gratis: local.ejerciciosHoyGratis,
         dia_ejercicios_gratis: local.diaEjerciciosGratis,
+        examen_gratis_usado: local.examenGratisUsado,
       })
       .then(
         () => {},
@@ -301,6 +316,7 @@ export async function sincronizarAlAbrir(): Promise<ProgresoUsuario> {
     semanaId: fila.semana_id,
     ejerciciosHoyGratis: fila.ejercicios_hoy_gratis,
     diaEjerciciosGratis: fila.dia_ejercicios_gratis,
+    examenGratisUsado: fila.examen_gratis_usado,
     referralPromptSeen: fila.referral_prompt_seen,
     referralDismissedAt: fila.referral_dismissed_at,
     lastReferralPrompt: fila.last_referral_prompt,
@@ -411,6 +427,18 @@ export function registrarEjercicioGratisHoy(): ProgresoUsuario {
   const actualizado: ProgresoUsuario = { ...p, ejerciciosHoyGratis: previos + 1, diaEjerciciosGratis: hoy };
   guardar(actualizado);
   empujarEjercicioGratisEnSegundoPlano();
+  return actualizado;
+}
+
+/** Marca usado el único simulacro completo gratis — se llama al EMPEZAR (no al
+ * terminar) para que no se pueda reintentar indefinidamente abandonando a medio
+ * camino cuando toca un set de preguntas difícil. */
+export function registrarExamenGratisUsado(): ProgresoUsuario {
+  const p = leerProgreso();
+  if (p.examenGratisUsado) return p;
+  const actualizado: ProgresoUsuario = { ...p, examenGratisUsado: true };
+  guardar(actualizado);
+  empujarExamenGratisUsadoEnSegundoPlano();
   return actualizado;
 }
 
