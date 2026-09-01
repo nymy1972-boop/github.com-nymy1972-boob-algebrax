@@ -220,6 +220,8 @@ VEREDICTO_PAYWALL_NO_LISTA (2026-08-14): `docs/revisiones/paywall-veredicto.md` 
 
 VEREDICTO_ONBOARDING_RUTINA_SYNC_Y_CRON (2026-08-15): el gate se re-disparó por `lib/progress.ts`, `app/app/page.tsx`, `app/app/perfil/page.tsx` (sincronización con Supabase) y por crear `app/api/cron/recordatorios/route.ts` — ninguno es la pantalla de onboarding ni toca su layout/color/espaciado. `onboarding/page.tsx` y `Diagnostico.tsx` siguen intactos desde el veredicto LISTA (38/40, 16/20).
 
+VEREDICTO_ONBOARDING_RUTINA_2026_08_25 (2026-08-25): el gate se re-disparó de nuevo comparando fechas contra los mismos archivos ya documentados (`app/app/admin/layout.tsx`, `app/app/admin/page.tsx`, `app/app/app/examen/page.tsx`) — ninguno es la pantalla de onboarding. `onboarding/page.tsx` y `Diagnostico.tsx` no cambiaron desde el veredicto LISTA (38/40, 16/20); no se relanza `revisor-visual`. Landing y paywall siguen NO LISTA a propósito, mismo cierre de ciclo documentado en `VEREDICTO_LANDING_NO_LISTA`/`VEREDICTO_PAYWALL_NO_LISTA` — sin trabajo nuevo de código en esta sesión (solo consulta sobre abrir un proyecto nuevo en `APP 2`), no aplica relanzar el revisor.
+
 ## Sesión 6 — Cierre de las 4 auditorías (senior + legal + emails + crítica de expertos)
 Ejecutado, en una sola tanda, lo que las 4 auditorías coincidieron en señalar como más urgente:
 1. **Email de bienvenida con acceso real**: instalado `resend` (SDK), creado `lib/email.ts` (`enviarCorreoBienvenida`, best-effort — nunca lanza, si falla solo se loguea). Conectado en `app/api/webhooks/hotmart/route.ts`: al aprobar la compra (usuario nuevo o que sube a premium) se genera un magic link real (`auth.admin.generateLink`) y se envía por correo. Agregada `NEXT_PUBLIC_SITE_URL` (opcional — usa `VERCEL_URL` automático si está vacía) a `.env`/`.env.example`.
@@ -518,6 +520,15 @@ distinguir si el cambio fue en esta sesión o en una anterior. No corresponde re
 `revisor-visual` sin cambios de código reales que lo justifiquen — se re-verificará cuando la
 próxima sesión que SÍ edite `.tsx` de onboarding/práctica cierre su trabajo.
 
+VEREDICTO_ONBOARDING_CADUCADO_SESION_GITHUB_ADS (2026-08-31): el gate volvió a marcar el veredicto
+de onboarding como caducado, esta vez por `app/app/admin/layout.tsx`, `app/app/admin/page.tsx` y
+`app/app/app/examen/page.tsx` — archivos de OTRA sesión (panel de admin y examen), no tocados en
+esta conversación (aquí solo se buscó una skill de GitHub, sin encontrarla, y se preguntó por una
+herramienta "claude ads" que tampoco existe en este entorno). Landing y paywall siguen NO LISTA a
+propósito por los motivos ya documentados (`VEREDICTO_LANDING_NO_LISTA`/`VEREDICTO_PAYWALL_NO_LISTA`
+arriba) — sin cambios nuevos que ameriten otra ronda. Ninguno de los 3 gates corresponde a trabajo
+de esta sesión; se re-verificará cuando una sesión futura edite de verdad esas pantallas.
+
 ## Ajuste: carrusel "La app por dentro" — punto activo desincronizado (bug real, corregido)
 El usuario reportó que al tocar los puntos del carrusel "a veces sí funciona, a veces no" (inconsistente, no roto del todo). Diagnóstico: el `IntersectionObserver` que sincroniza el punto activo con la tarjeta visible solo recibe, en cada tanda, los frames cuyo ratio de visibilidad CRUZÓ el umbral — no todos los frames observados. El código anterior hacía `setActivo(idx)` con el ÚLTIMO frame de la tanda que estuviera intersectando, sin comparar cuál tenía más visibilidad real; durante un scroll rápido esto podía dejar el punto marcado en un frame distinto al que realmente quedó centrado.
 Fix en `components/landing/AppPorDentro.tsx`: se mantiene el ratio de visibilidad más reciente de CADA frame (no solo los de la tanda actual) y siempre se elige el de mayor ratio como activo; el umbral pasó de un solo valor (0.6) a una lista (`[0, 0.25, 0.5, 0.6, 0.75, 1]`) para que el observer reporte más puntos intermedios y la comparación sea más precisa.
@@ -743,3 +754,13 @@ El usuario apagó el interruptor en ambos planes. **Verificado con navegador rea
 - Meta exige en cualquier anuncio de suscripción: precio y frecuencia de cobro visibles (no en letra chica), instrucciones claras de cancelación, checkboxes de opt-in nunca premarcados — el copy actual de la app ya cumple esto ("Cancelas cuando quieras", precios visibles).
 - TikTok prohíbe presionar a menores a comprar o a convencer a sus padres, y vigila fuerte las promesas de resultado en EdTech — el copy actual no promete resultados garantizados, cumple.
 - Recomendación pendiente para cuando se pauten anuncios con el testimonio del estudiante ("S."): confirmar consentimiento explícito de un adulto responsable para uso en publicidad PAGADA (más allá del permiso ya dado para la landing orgánica) — precaución razonable, no bloqueante hoy.
+
+## 1 simulacro completo gratis para estudiantes free (2026-08-24)
+Pedido explícito del usuario: dejar que cualquier estudiante free tome el Modo Examen COMPLETO (no el "adelanto mini" de 3 preguntas que ya existía) una sola vez, para sentir el valor real antes de decidir pagar.
+
+- Migración `agregar_examen_gratis_usado`: nueva columna `user_progress.examen_gratis_usado` (boolean, default false), protegida con el mismo patrón anti-trampa que gemas/racha (sin `UPDATE` directo del cliente — solo vía el nuevo RPC `SECURITY DEFINER` `marcar_examen_gratis_usado_seguro()`; `SELECT`/`INSERT` sí otorgados, igual que las demás columnas protegidas, para no romper `sincronizarAlAbrir()`).
+- `lib/progress.ts`: campo nuevo en `ProgresoUsuario`, sincronizado en `sincronizarAlAbrir()` (nube gana, igual que el resto), nueva `registrarExamenGratisUsado()` — se llama al EMPEZAR el examen, no al terminarlo, para que no se pueda abandonar a medio camino y reintentar hasta que toque un set fácil de preguntas (las preguntas se generan al azar en cada intento).
+- `app/examen/page.tsx`: la pantalla de bloqueo (`Lock`, "todavía no está desbloqueado") ya NO aparece si el estudiante free todavía no ha usado su examen gratis — entra directo al examen COMPLETO real, con un badge "Tu simulacro completo gratis" en el intro. Al terminar ESE intento en particular, aparece un mensaje de conversión distinto al del adelanto mini ("Ese fue tu único simulacro completo gratis — Hazte Premium para simulacros ilimitados").
+- `app/page.tsx` (Inicio): la tarjeta de Modo Examen ahora distingue 3 estados: desbloqueado (Premium/gemas) → sin candado; examen gratis todavía disponible → "Tu simulacro completo gratis →" sin candado; examen gratis ya usado y sin Premium/gemas → candado + "Prueba un adelanto gratis →" (comportamiento de antes).
+
+**Verificado de punta a punta**: prueba real contra la base de datos con una cuenta de prueba (creada, autenticada, borrada al final) confirmó que el `UPDATE` directo de la columna sigue bloqueado y que el RPC la marca correctamente. Verificado también en el navegador (modo anónimo, sin cuenta): Inicio y `/app/examen` mostraron "Tu simulacro completo gratis" sin candado, el examen completo de 12 preguntas arrancó normal, `examenGratisUsado` pasó a `true` en `localStorage` al tocar "Empezar simulacro" (no al terminar), y al volver a entrar a `/app/examen` la pantalla de bloqueo de siempre apareció correctamente (adelanto mini + gemas + Premium). `tsc --noEmit` ✓ `npm run build` ✓ (mismas 18 rutas).
