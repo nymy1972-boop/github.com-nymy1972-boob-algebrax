@@ -53,6 +53,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'hottok inválido' }, { status: 401 });
   }
 
+  // El hottok es el mismo para TODOS los productos de la cuenta de Hotmart: sin
+  // esta lista, comprar otro producto más barato también daría Premium aquí.
+  const productos = (process.env.HOTMART_PRODUCT_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  const producto = body.data?.product;
+  if (productos.length > 0 && !productos.some((p) => p === String(producto?.id) || p === producto?.ucode)) {
+    return NextResponse.json({ ok: true, ignorado: 'otro producto' });
+  }
+
   const evento = body.event as string | undefined;
   const email = body.data?.buyer?.email as string | undefined;
   const subscriberCode = body.data?.subscription?.subscriber?.code as string | undefined;
@@ -114,6 +122,23 @@ export async function POST(request: NextRequest) {
       // Best-effort: si el correo falla, la cuenta/plan ya quedaron correctos
       // igual — el estudiante puede entrar más tarde con su correo en /entrar.
       await enviarAccesoPorCorreo(supabase, email);
+      break;
+    }
+
+    // Le devolvieron el dinero: el acceso termina.
+    case 'PURCHASE_REFUNDED':
+    case 'PURCHASE_CHARGEBACK': {
+      if (!subscriberCode && !email) {
+        return NextResponse.json({ error: 'Falta identificar al comprador' }, { status: 400 });
+      }
+      const baja = supabase.from('profiles').update({ plan: 'free' });
+      const { error } = await (subscriberCode
+        ? baja.eq('hotmart_subscriber_code', subscriberCode)
+        : baja.eq('email', email!.toLowerCase()));
+      if (error) {
+        console.error('[hotmart webhook] no se pudo retirar el acceso:', error);
+        return NextResponse.json({ error: 'No se pudo retirar el acceso' }, { status: 500 });
+      }
       break;
     }
 

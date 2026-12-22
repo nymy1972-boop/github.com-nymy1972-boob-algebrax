@@ -117,7 +117,14 @@ function registrarLlamadaIA(datos: {
 export async function POST(request: Request) {
   const inicio = Date.now();
   const body = (await request.json().catch(() => null)) as BodyEsperado | null;
-  if (!body?.enunciado || !body?.correctaTexto || typeof body.fallback !== 'string') {
+  // Con tope de tamaño: nadie puede mandar textos enormes para gastar el saldo de la IA.
+  const texto = (v: unknown, max: number) => typeof v === 'string' && v.length <= max;
+  if (
+    !body?.enunciado || !body.correctaTexto ||
+    !texto(body.enunciado, 1000) || !texto(body.correctaTexto, 300) || !texto(body.fallback, 2000) ||
+    (body.elegidaTexto != null && !texto(body.elegidaTexto, 300)) ||
+    (body.opciones != null && !(Array.isArray(body.opciones) && body.opciones.length <= 10 && body.opciones.every((o) => texto(o, 300))))
+  ) {
     return NextResponse.json({ error: 'Datos incompletos' }, { status: 400 });
   }
 
